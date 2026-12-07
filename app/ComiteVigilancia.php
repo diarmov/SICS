@@ -368,6 +368,12 @@ class ComiteVigilancia extends Model
 
         return false;
     }
+    protected function casts(): array
+    {
+        return [
+            'fecha_validacion' => 'datetime',
+        ];
+    }
 
     // ===== BOOT METHOD =====
 
