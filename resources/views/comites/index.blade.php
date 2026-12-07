@@ -32,7 +32,7 @@
                                     <th>Elementos</th>
                                     <th>Con INE</th>
                                     <th>Estado</th>
-                                    <th>Validación</th> <!-- Nueva columna -->
+                                    <th>Validación</th>
                                     <th>Acciones</th>
                                 </tr>
                             </thead>
