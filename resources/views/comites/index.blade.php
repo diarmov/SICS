@@ -58,8 +58,13 @@
                                     <td>
                                         @if($comite->estaValidado())
                                         <span class="badge bg-success"
-                                            title="Validado por {{ $comite->validador->name ?? 'Administrador' }} el {{ $comite->fecha_validacion->format('d/m/Y H:i') }}">
+                                            title="Validado por {{ $comite->validador->name ?? 'Administrador' }} el {{ optional($comite->fecha_validacion)->format('d/m/Y H:i') }}">
                                             <i class="fas fa-check-circle"></i> Validado
+                                        </span>
+                                        @elseif($comite->estaNoValidado())
+                                        <span class="badge bg-danger"
+                                            title="{{ $comite->observaciones_no_validacion }}">
+                                            <i class="fas fa-times-circle"></i> No Validado
                                         </span>
                                         @else
                                         <span class="badge bg-warning" title="Pendiente de validación">

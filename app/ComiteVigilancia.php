@@ -23,7 +23,14 @@ class ComiteVigilancia extends Model
         'fotografias_reunion',
         'validado',
         'validado_por',
-        'fecha_validacion'
+        'fecha_validacion',
+        // NUEVOS
+        'carta_validacion',
+        'material_contraloria',
+        'estado_validacion',
+        'observaciones_no_validacion',
+        'no_validado_por',
+        'fecha_no_validacion',
     ];
 
     /**
@@ -33,7 +40,12 @@ class ComiteVigilancia extends Model
     protected $dates = [
         'created_at',
         'updated_at',
-        'fecha_validacion'
+        'fecha_validacion',
+        'fecha_no_validacion',
+    ];
+
+    protected $casts = [
+        'material_contraloria' => 'array',
     ];
 
     // ===== RELACIONES =====
@@ -109,15 +121,30 @@ class ComiteVigilancia extends Model
      *
      * @return bool
      */
+
+    // Relación con el usuario que rechazó
+    public function noValidador()
+    {
+        return $this->belongsTo(User::class, 'no_validado_por');
+    }
+
     public function estaValidado()
     {
-        // En MySQL, true/false se guarda como 1/0, por eso verificamos ambos casos
         $validado = $this->validado == 1 || $this->validado === true;
-
-        return $validado &&
-            !is_null($this->validado_por) &&
-            !is_null($this->fecha_validacion);
+        return $validado
+            && !is_null($this->validado_por)
+            && !is_null($this->fecha_validacion)
+            && $this->estado_validacion === 'validado';
     }
+
+    public function estaNoValidado()
+    {
+        return $this->estado_validacion === 'no_validado';
+    }
+
+    /**
+     * Valida el comité con carta PDF y materiales de contraloría
+     */
 
     /**
      * Valida el comité
@@ -126,14 +153,41 @@ class ComiteVigilancia extends Model
      * @param int $usuarioId ID del usuario que valida
      * @return bool
      */
-    public function validar($usuarioId)
+    public function validar($usuarioId, $cartaValidacion = null, $materialContraloria = [])
     {
-        $this->validado = true;      // En BD se guardará como 1
+        $this->validado = true;
         $this->validado_por = $usuarioId;
         $this->fecha_validacion = now();
+        $this->estado_validacion = 'validado';
 
-        // Usamos save() en lugar de update() para asegurar que los cambios
-        // se apliquen inmediatamente en la instancia actual
+        if ($cartaValidacion) {
+            $this->carta_validacion = $cartaValidacion;
+        }
+        if (!empty($materialContraloria)) {
+            $this->material_contraloria = $materialContraloria;
+        }
+
+        // Limpiar datos de no-validación
+        $this->observaciones_no_validacion = null;
+        $this->no_validado_por = null;
+        $this->fecha_no_validacion = null;
+
+        return $this->save();
+    }
+
+    /**
+     * Registra que el comité NO fue validado
+     */
+    public function noValidar($usuarioId, $observaciones)
+    {
+        $this->validado = false;
+        $this->validado_por = null;
+        $this->fecha_validacion = null;
+        $this->estado_validacion = 'no_validado';
+        $this->observaciones_no_validacion = $observaciones;
+        $this->no_validado_por = $usuarioId;
+        $this->fecha_no_validacion = now();
+
         return $this->save();
     }
 
@@ -145,12 +199,46 @@ class ComiteVigilancia extends Model
      */
     public function invalidar()
     {
-        $this->validado = false;      // En BD se guardará como 0
+        $this->validado = false;
         $this->validado_por = null;
         $this->fecha_validacion = null;
+        $this->estado_validacion = 'pendiente';
+        $this->observaciones_no_validacion = null;
+        $this->no_validado_por = null;
+        $this->fecha_no_validacion = null;
 
-        // Usamos save() para asegurar que la instancia actual refleje los cambios
         return $this->save();
+    }
+
+    // Accessor URL de la carta
+    public function getCartaValidacionUrlAttribute()
+    {
+        if ($this->carta_validacion && Storage::disk('public')->exists($this->carta_validacion)) {
+            return Storage::disk('public')->url($this->carta_validacion);
+        }
+        return null;
+    }
+
+    // URLs del material de contraloría
+    public function getMaterialContraloriaUrlsAttribute()
+    {
+        $materiales = $this->material_contraloria ?? [];
+        $result = [];
+        foreach ($materiales as $m) {
+            if (isset($m['ruta']) && Storage::disk('public')->exists($m['ruta'])) {
+                $m['url'] = Storage::disk('public')->url($m['ruta']);
+                $result[] = $m;
+            }
+        }
+        return $result;
+    }
+
+    // Eliminar carta
+    public function deleteCartaValidacion()
+    {
+        if ($this->carta_validacion && Storage::disk('public')->exists($this->carta_validacion)) {
+            Storage::disk('public')->delete($this->carta_validacion);
+        }
     }
 
     // ===== SCOPES =====
@@ -375,6 +463,7 @@ class ComiteVigilancia extends Model
         ];
     }
 
+
     // ===== BOOT METHOD =====
 
     /**
@@ -419,6 +508,14 @@ class ComiteVigilancia extends Model
             foreach ($comite->fotografias_reunion as $foto) {
                 if (Storage::disk('public')->exists($foto)) {
                     Storage::disk('public')->delete($foto);
+                }
+            }
+
+            $comite->deleteCartaValidacion();
+
+            foreach ($comite->material_contraloria ?? [] as $material) {
+                if (isset($material['ruta']) && Storage::disk('public')->exists($material['ruta'])) {
+                    Storage::disk('public')->delete($material['ruta']);
                 }
             }
         });

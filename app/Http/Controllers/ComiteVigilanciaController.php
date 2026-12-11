@@ -875,7 +875,26 @@ class ComiteVigilanciaController extends Controller
     }
 
     /**
+     * Muestra el formulario de validación con carta y materiales
+     */
+    public function formValidar(ComiteVigilancia $comite)
+    {
+        if (!Auth::user()->hasRole(['SuperUsuario', 'Organo_Estatal_de_Control'])) {
+            abort(403, 'No autorizado para validar comités.');
+        }
+
+        if ($comite->estaValidado()) {
+            return redirect()->route('comites.show', $comite)
+                ->with('warning', 'Este comité ya está validado.');
+        }
+
+        return view('comites.validar', compact('comite'));
+    }
+    /**
      * Validar un comité
+     */
+    /**
+     * Procesa la validación (carta PDF + materiales de contraloría OBLIGATORIOS)
      */
     public function validar(Request $request, ComiteVigilancia $comite)
     {
@@ -883,21 +902,89 @@ class ComiteVigilanciaController extends Controller
             abort(403, 'No autorizado para validar comités.');
         }
 
-        $comite->validar(Auth::id());
+        if ($comite->estaValidado()) {
+            return redirect()->route('comites.show', $comite)
+                ->with('warning', 'Este comité ya está validado.');
+        }
 
-        // Registrar en bitácora
-        if (auth()->check()) {
+        $request->validate([
+            'carta_validacion' => 'required|file|mimes:pdf|max:5120',
+            'material_contraloria' => 'required|array|min:1',
+            'material_contraloria.*.tipo' => 'required|string|max:100',
+            'material_contraloria.*.cantidad' => 'required|integer|min:1',
+            'material_contraloria.*.archivo' => 'required|file|mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png|max:5120',
+        ], [
+            'carta_validacion.required' => 'La carta de validación es obligatoria.',
+            'carta_validacion.mimes' => 'La carta de validación debe ser un PDF.',
+            'material_contraloria.required' => 'Debe registrar al menos un material de difusión entregado por Contraloría.',
+            'material_contraloria.min' => 'Debe registrar al menos un material de difusión entregado por Contraloría.',
+        ]);
+
+        try {
+            // 1) Carta de validación
+            $carta = $request->file('carta_validacion');
+            $nombreCarta = 'carta_validacion_' . $comite->id . '_' . time() . '.pdf';
+
+            if (!Storage::disk('public')->exists('cartas_validacion')) {
+                Storage::disk('public')->makeDirectory('cartas_validacion');
+            }
+
+            $rutaCarta = $carta->storeAs('public/cartas_validacion', $nombreCarta);
+            $rutaCartaDB = str_replace('public/', '', $rutaCarta);
+
+            // 2) Materiales de contraloría
+            $materialesGuardados = [];
+            $filas = $request->input('material_contraloria', []);
+
+            foreach ($filas as $index => $fila) {
+                $archivo = $request->file("material_contraloria.{$index}.archivo");
+
+                if (!$archivo || !$archivo->isValid()) {
+                    continue;
+                }
+
+                $tipo = $fila['tipo'] ?? 'general';
+                $cantidad = $fila['cantidad'] ?? 1;
+                $extension = $archivo->getClientOriginalExtension();
+                $nombreMaterial = 'material_contraloria_' . $comite->id . '_' . $index . '_' . time() . '.' . $extension;
+
+                $directorio = 'material_contraloria/' . $comite->id;
+                if (!Storage::disk('public')->exists($directorio)) {
+                    Storage::disk('public')->makeDirectory($directorio);
+                }
+
+                $rutaMaterial = $archivo->storeAs('public/' . $directorio, $nombreMaterial);
+                $rutaMaterialDB = str_replace('public/', '', $rutaMaterial);
+
+                $materialesGuardados[] = [
+                    'tipo' => $tipo,
+                    'cantidad' => (int) $cantidad,
+                    'ruta' => $rutaMaterialDB,
+                ];
+            }
+
+            if (empty($materialesGuardados)) {
+                return back()->withInput()
+                    ->with('error', 'Debe adjuntar al menos un archivo de material de contraloría válido.');
+            }
+
+            // 3) Validar comité
+            $comite->validar(Auth::id(), $rutaCartaDB, $materialesGuardados);
+
             Bitacora::registrar(
                 'Validación',
                 'Comités de Vigilancia',
                 "Comité validado: " . $comite->getNombreParaBitacora()
+                    . " - Carta y " . count($materialesGuardados) . " material(es) registrado(s)"
             );
+
+            return redirect()->route('comites.show', $comite)
+                ->with('success', '✅ Comité validado correctamente con carta y materiales registrados.');
+        } catch (\Exception $e) {
+            Log::error('Error al validar comité: ' . $e->getMessage());
+            return back()->withInput()->with('error', 'Error al validar el comité: ' . $e->getMessage());
         }
-
-        return redirect()->route('comites.show', $comite)
-            ->with('success', 'Comité validado exitosamente.');
     }
-
     /**
      * Invalidar un comité
      */
@@ -939,6 +1026,40 @@ class ComiteVigilanciaController extends Controller
          */
         return redirect()->route('comites.edit', ['comite' => $comite->id])
             ->with('success', 'Comité invalidado. Ahora puede editarlo.');
+    }
+
+    /**
+     * Registra que el comité NO fue validado
+     */
+    public function noValidar(Request $request, ComiteVigilancia $comite)
+    {
+        if (!Auth::user()->hasRole(['SuperUsuario', 'Organo_Estatal_de_Control'])) {
+            abort(403, 'No autorizado para rechazar validación de comités.');
+        }
+
+        $request->validate([
+            'observaciones' => 'required|string|min:10|max:2000',
+        ], [
+            'observaciones.required' => 'Debe explicar por qué no se valida el comité.',
+            'observaciones.min' => 'Las observaciones deben tener al menos 10 caracteres.',
+        ]);
+
+        try {
+            $comite->noValidar(Auth::id(), $request->observaciones);
+
+            Bitacora::registrar(
+                'No Validación',
+                'Comités de Vigilancia',
+                "Comité NO validado: " . $comite->getNombreParaBitacora()
+                    . " - Observaciones: " . $request->observaciones
+            );
+
+            return redirect()->route('comites.show', $comite)
+                ->with('warning', '⚠️ Se registró que el comité NO fue validado con las observaciones indicadas.');
+        } catch (\Exception $e) {
+            Log::error('Error al no validar comité: ' . $e->getMessage());
+            return back()->with('error', 'Error al registrar la no validación: ' . $e->getMessage());
+        }
     }
 
     /**

@@ -73,6 +73,10 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/comites', [ComiteVigilanciaController::class, 'index'])->name('comites.index');
     Route::get('/comites/create', [ComiteVigilanciaController::class, 'create'])->name('comites.create');
     Route::post('/comites', [ComiteVigilanciaController::class, 'store'])->name('comites.store');
+
+    // Pendientes
+    Route::get('/comites/pendientes', [ComiteVigilanciaController::class, 'pendientes'])->name('comites.pendientes');
+
     Route::get('/comites/{comite}', [ComiteVigilanciaController::class, 'show'])->name('comites.show');
     Route::get('/comites/{comite}/edit', [ComiteVigilanciaController::class, 'edit'])->name('comites.edit');
     Route::put('/comites/{comite}', [ComiteVigilanciaController::class, 'update'])->name('comites.update');
@@ -84,11 +88,16 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/elementos/{elemento}', [ComiteVigilanciaController::class, 'removeElemento'])->name('comites.remove-elemento');
 
     // Validación/Invalidación
+    // Route::post('/comites/{comite}/validar', [ComiteVigilanciaController::class, 'validar'])->name('comites.validar');
+    // Route::post('/comites/{comite}/invalidar', [ComiteVigilanciaController::class, 'invalidar'])->name('comites.invalidar');
+
+    // Validación con carta + materiales
+    Route::get('/comites/{comite}/validar', [ComiteVigilanciaController::class, 'formValidar'])->name('comites.form-validar');
     Route::post('/comites/{comite}/validar', [ComiteVigilanciaController::class, 'validar'])->name('comites.validar');
+    Route::post('/comites/{comite}/no-validar', [ComiteVigilanciaController::class, 'noValidar'])->name('comites.no-validar');
     Route::post('/comites/{comite}/invalidar', [ComiteVigilanciaController::class, 'invalidar'])->name('comites.invalidar');
 
-    // Pendientes
-    Route::get('/comites/pendientes', [ComiteVigilanciaController::class, 'pendientes'])->name('comites.pendientes');
+
 
     // Eliminar archivos
     Route::post('/comites/{comite}/eliminar-material', [ComiteVigilanciaController::class, 'eliminarMaterialDifusion'])->name('comites.eliminar-material');

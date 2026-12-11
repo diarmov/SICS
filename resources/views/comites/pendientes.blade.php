@@ -83,15 +83,10 @@
                                                 title="Revisar">
                                                 <i class="fas fa-search"></i> Revisar
                                             </a>
-                                            <form action="{{ route('comites.validar', $comite) }}" method="POST"
-                                                class="d-inline">
-                                                @csrf
-                                                <button type="submit" class="btn btn-success btn-sm"
-                                                    onclick="return confirm('¿Estás seguro de validar este comité?')"
-                                                    title="Validar comité">
-                                                    <i class="fas fa-check-circle"></i> Validar
-                                                </button>
-                                            </form>
+                                            <a href="{{ route('comites.form-validar', $comite) }}"
+                                                class="btn btn-success btn-sm" title="Validar comité">
+                                                <i class="fas fa-check-circle"></i> Validar
+                                            </a>
                                         </div>
                                     </td>
                                 </tr>
